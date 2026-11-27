@@ -54,7 +54,8 @@ type clientOptions struct {
 	skipTLSVerify        bool
 }
 
-// Target delivers notifications to a webhook endpoint.
+// Target delivers templated notifications or pre-rendered bodies to a webhook endpoint.
+// Keep configuration immutable during concurrent delivery.
 type Target struct {
 	// Name is an optional human-readable target name used in logs.
 	//
@@ -99,12 +100,17 @@ type Target struct {
 	// New defaults Logger to a discard logger when unset.
 	Logger *slog.Logger
 
-	// ValidateJSON requires the rendered request body to be valid JSON.
+	// ValidateJSON requires rendered and pre-rendered request bodies to be valid JSON.
 	//
 	// This is useful for JSON webhook integrations such as Slack, Discord, or
 	// custom HTTP APIs. When enabled, Render returns an error before sending if
 	// the template output is not valid JSON.
 	ValidateJSON bool
+
+	// RequestBodyLimit rejects request bodies larger than this many bytes.
+	// Nonpositive values disable the limit. This checks the final body size,
+	// not the memory used by template rendering.
+	RequestBodyLimit int
 
 	// LogResponse controls how much response information is logged.
 	//
@@ -122,6 +128,10 @@ type Target struct {
 	// New defaults ResponseBodyLimit to 4096 when unset. Values less than or
 	// equal to zero are treated as the default by response-body reading.
 	ResponseBodyLimit int
+
+	// DiscardResponseBody omits response-body capture from results and logs.
+	// The body is read only when a response rule requires a body matcher.
+	DiscardResponseBody bool
 }
 
 // New constructs a webhook target from options.
@@ -136,7 +146,7 @@ type Target struct {
 //
 // Template and TitleTmpl are not validated by New. They are rendered by
 // Render, Validate, Send, or SendResult, which return errors for incomplete
-// configuration.
+// configuration. SendBody and ValidateBody do not require templates.
 //
 // The returned target is safe to pass to notify.Receiver.Targets.
 func New(opts ...Option) *Target {
@@ -234,9 +244,15 @@ func WithLogger(logger *slog.Logger) Option {
 	return func(target *Target) { target.Logger = logger }
 }
 
-// WithValidateJSON enables validation of the rendered body as JSON.
+// WithValidateJSON enables validation of rendered and pre-rendered bodies as JSON.
 func WithValidateJSON() Option {
 	return func(target *Target) { target.ValidateJSON = true }
+}
+
+// WithRequestBodyLimit rejects request bodies larger than limit bytes.
+// Nonpositive values disable the limit.
+func WithRequestBodyLimit(limit int) Option {
+	return func(target *Target) { target.RequestBodyLimit = limit }
 }
 
 // WithLogResponse configures how much webhook response information is logged.
@@ -260,6 +276,14 @@ func WithResponseBodyLimit(limit int) Option {
 	return func(target *Target) { target.ResponseBodyLimit = limit }
 }
 
+// WithDiscardResponseBody omits response-body capture from results and logs.
+// Body matchers still read and validate a bounded response. Without a matcher,
+// the response body is closed without reading it. Explicitly configured error
+// extraction and response-header logging still apply.
+func WithDiscardResponseBody() Option {
+	return func(target *Target) { target.DiscardResponseBody = true }
+}
+
 // Type returns the target type name.
 func (t *Target) Type() string { return "webhook" }
 
@@ -277,24 +301,38 @@ func (t *Target) SendResult(ctx context.Context, payload notify.Payload) (notify
 		return notify.DeliveryResult{}, notify.Permanent(errors.New("context is nil"))
 	}
 
-	target := *t
-	applyDefaults(&target)
-
-	body, err := target.Render(payload)
+	body, err := t.Render(payload)
 	if err != nil {
 		return notify.DeliveryResult{}, notify.Permanent(safeWebhookError(err))
 	}
-	if err := validateHeaders(target.Headers); err != nil {
+	return t.sendBody(ctx, body)
+}
+
+// SendBody sends an already-rendered body synchronously without rendering templates.
+// It performs one HTTP client call, with no Notifykit routing, queueing or retries.
+// The client's own redirect and transport policies still apply. The body is sent
+// unchanged and must not be mutated until SendBody returns.
+func (t *Target) SendBody(ctx context.Context, body []byte) (notify.DeliveryResult, error) {
+	if t == nil {
+		return notify.DeliveryResult{}, notify.Permanent(errors.New("webhook target is nil"))
+	}
+	if ctx == nil {
+		return notify.DeliveryResult{}, notify.Permanent(errors.New("context is nil"))
+	}
+	if err := t.validateBody(body); err != nil {
+		return notify.DeliveryResult{}, notify.Permanent(err)
+	}
+	return t.sendBody(ctx, body)
+}
+
+// sendBody validates request settings and delivers a body that has passed body validation.
+func (t *Target) sendBody(ctx context.Context, body []byte) (notify.DeliveryResult, error) {
+	if err := t.validateRequest(); err != nil {
 		return notify.DeliveryResult{}, notify.Permanent(safeWebhookError(err))
 	}
-	if err := validateEndpoint(target.Method, target.URL); err != nil {
-		return notify.DeliveryResult{}, notify.Permanent(safeWebhookError(err))
-	}
-	if target.ResponseRule != nil {
-		if err := target.ResponseRule.Validate(); err != nil {
-			return notify.DeliveryResult{}, notify.Permanent(fmt.Errorf("invalid webhook response rule: %w", err))
-		}
-	}
+
+	target := *t
+	applyDefaults(&target)
 
 	status, statusCode, responseBody, retryAfter, err := target.post(ctx, body)
 	result := notify.DeliveryResult{
@@ -308,26 +346,47 @@ func (t *Target) SendResult(ctx context.Context, payload notify.Payload) (notify
 
 // Validate renders the target and validates request settings without sending it.
 func (t *Target) Validate(payload notify.Payload) error {
+	if _, err := t.Render(payload); err != nil {
+		return err
+	}
+	return t.validateRequest()
+}
+
+// ValidateBody validates an already-rendered body and request settings without sending it.
+// Neither a body template nor a title template is required.
+func (t *Target) ValidateBody(body []byte) error {
 	if t == nil {
 		return errors.New("webhook target is nil")
 	}
+	if err := t.validateBody(body); err != nil {
+		return err
+	}
+	return t.validateRequest()
+}
 
-	target := *t
-	applyDefaults(&target)
-
-	if _, err := target.Render(payload); err != nil {
+// validateRequest checks HTTP request settings and the optional response rule.
+func (t *Target) validateRequest() error {
+	if err := validateHeaders(t.Headers); err != nil {
 		return err
 	}
-	if err := validateHeaders(target.Headers); err != nil {
+	if err := validateEndpoint(cmp.Or(t.Method, http.MethodPost), t.URL); err != nil {
 		return err
 	}
-	if err := validateEndpoint(target.Method, target.URL); err != nil {
-		return err
-	}
-	if target.ResponseRule != nil {
-		if err := target.ResponseRule.Validate(); err != nil {
+	if t.ResponseRule != nil {
+		if err := t.ResponseRule.Validate(); err != nil {
 			return fmt.Errorf("invalid webhook response rule: %w", err)
 		}
+	}
+	return nil
+}
+
+// validateBody checks the optional size and JSON requirements.
+func (t *Target) validateBody(body []byte) error {
+	if t.RequestBodyLimit > 0 && len(body) > t.RequestBodyLimit {
+		return fmt.Errorf("body exceeds %d-byte request limit", t.RequestBodyLimit)
+	}
+	if t.ValidateJSON && !json.Valid(body) {
+		return errors.New("result is not valid JSON")
 	}
 	return nil
 }
@@ -354,13 +413,13 @@ func (t *Target) Render(payload notify.Payload) ([]byte, error) {
 		return nil, fmt.Errorf("render webhook template: %w", err)
 	}
 	body = bytes.TrimSpace(body)
-	if t.ValidateJSON && !json.Valid(body) {
-		return nil, fmt.Errorf("render webhook template: result is not valid JSON")
+	if err := t.validateBody(body); err != nil {
+		return nil, fmt.Errorf("render webhook template: %w", err)
 	}
 	return body, nil
 }
 
-// post sends a validated rendered body to the configured webhook endpoint.
+// post sends a validated body to the configured webhook endpoint.
 func (t *Target) post(ctx context.Context, body []byte) (status string, statusCode int, response string, retryAfter time.Duration, err error) {
 	req, err := http.NewRequestWithContext(ctx, t.Method, t.URL, bytes.NewReader(body))
 	if err != nil {
@@ -384,21 +443,31 @@ func (t *Target) post(ctx context.Context, body []byte) (status string, statusCo
 	}
 	defer resp.Body.Close() // nolint:errcheck
 
+	status = safeResponseStatus(resp.StatusCode)
 	retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
-	rawResponseBody, truncated, err := readResponseBodyRaw(resp.Body, t.ResponseBodyLimit)
-	responseBody := strings.TrimSpace(rawResponseBody)
-	if err != nil {
-		t.Logger.Error(
-			"webhook response read failed",
-			"status", resp.Status,
-			"statusCode", resp.StatusCode,
-			"duration", duration.Round(time.Millisecond).String(),
-			"error", redactedError{
+	var rawResponseBody string
+	var truncated bool
+	if !t.DiscardResponseBody || (t.ResponseRule != nil && t.ResponseRule.HasBodyMatcher()) {
+		rawResponseBody, truncated, err = readResponseBodyRaw(resp.Body, t.ResponseBodyLimit)
+		if err != nil {
+			safeErr := redactedError{
 				cause:   err,
 				message: "webhook response read failed",
-			},
-		)
-		return resp.Status, resp.StatusCode, "", retryAfter, notify.Transport(redactedError{cause: err, message: "webhook response read failed"})
+			}
+			t.Logger.Error(
+				"webhook response read failed",
+				"status", status,
+				"statusCode", resp.StatusCode,
+				"duration", duration.Round(time.Millisecond).String(),
+				"error", safeErr,
+			)
+			return status, resp.StatusCode, "", retryAfter, notify.Transport(safeErr)
+		}
+	}
+
+	responseBody := ""
+	if !t.DiscardResponseBody {
+		responseBody = strings.TrimSpace(rawResponseBody)
 	}
 
 	if t.ResponseRule != nil {
@@ -410,24 +479,24 @@ func (t *Target) post(ctx context.Context, body []byte) (status string, statusCo
 			}
 			err := fmt.Errorf("webhook HTTP %d: response exceeds %d-byte validation limit", resp.StatusCode, limit)
 			t.logFailedResponse(resp, responseBody, truncated, duration, err)
-			return resp.Status, resp.StatusCode, responseBody, retryAfter, err
+			return status, resp.StatusCode, responseBody, retryAfter, err
 		}
 		if err := t.ResponseRule.Evaluate(resp.StatusCode, []byte(rawResponseBody)); err != nil {
 			t.logFailedResponse(resp, responseBody, truncated, duration, err)
-			return resp.Status, resp.StatusCode, responseBody, retryAfter, err
+			return status, resp.StatusCode, responseBody, retryAfter, err
 		}
 		t.logSuccessfulResponse(resp, responseBody, truncated, duration)
-		return resp.Status, resp.StatusCode, responseBody, retryAfter, nil
+		return status, resp.StatusCode, responseBody, retryAfter, nil
 	}
 
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
-		err := responseError(t.label(), resp.Status)
+		err := responseError(t.label(), status)
 		t.logFailedResponse(resp, responseBody, truncated, duration, err)
-		return resp.Status, resp.StatusCode, responseBody, retryAfter, err
+		return status, resp.StatusCode, responseBody, retryAfter, err
 	}
 
 	t.logSuccessfulResponse(resp, responseBody, truncated, duration)
-	return resp.Status, resp.StatusCode, responseBody, retryAfter, nil
+	return status, resp.StatusCode, responseBody, retryAfter, nil
 }
 
 // validateEndpoint validates the HTTP method and endpoint URL without sending a request.
@@ -541,12 +610,12 @@ func (t *Target) logFailedResponse(resp *http.Response, body string, truncated b
 func (t *Target) responseLogFields(resp *http.Response, body string, truncated bool, duration time.Duration, mode LogResponse) []any {
 	fields := []any{
 		"target", t.label(),
-		"status", resp.Status,
+		"status", safeResponseStatus(resp.StatusCode),
 		"statusCode", resp.StatusCode,
 		"duration", duration.Round(time.Millisecond).String(),
 		"responseTruncated", truncated,
 	}
-	if mode == LogResponseBody || mode == LogResponseFull {
+	if !t.DiscardResponseBody && (mode == LogResponseBody || mode == LogResponseFull) {
 		fields = append(fields, "responseBody", body)
 	}
 	if mode == LogResponseFull {
@@ -626,6 +695,11 @@ func readResponseBodyRaw(body io.Reader, limit int) (text string, truncated bool
 		data = data[:limit]
 	}
 	return string(data), truncated, nil
+}
+
+// safeResponseStatus formats the HTTP code without trusting the remote reason phrase.
+func safeResponseStatus(code int) string {
+	return strings.TrimSpace(fmt.Sprintf("%d %s", code, http.StatusText(code)))
 }
 
 // responseError returns a secret-safe delivery error.

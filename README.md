@@ -6,6 +6,7 @@ Your application owns its events and configuration; Notifykit handles delivery.
 ## Features
 
 - Synchronous delivery or a bounded queue with multiple workers.
+- Direct webhook delivery of application-rendered bytes without routing or retries.
 - Receiver routing and per-receiver template data.
 - Opt-in retries with backoff, jitter, and `Retry-After` support.
 - HTTP webhooks and SMTP with explicit TLS modes and optional proxy-environment support.
@@ -69,6 +70,25 @@ func main() {
 ```
 
 Notification IDs are application-owned non-empty strings. Notifykit keeps them stable in logs and retries but does not prescribe a UUID or other format. Queue IDs created by `Manager.Enqueue` remain Notifykit-owned UUIDv7 values.
+
+## Direct webhook delivery
+
+Applications with their own delivery queues or retry scheduling can reuse the
+webhook transport directly:
+
+```go
+target := webhook.New(
+    webhook.WithURL("https://example.com/webhook"),
+    webhook.WithValidateJSON(),
+    webhook.WithRequestBodyLimit(64 << 10),
+    webhook.WithDiscardResponseBody(),
+)
+result, err := target.SendBody(ctx, []byte(`{"text":"API is down"}`))
+```
+
+This sends the body unchanged with no Notifykit-managed retries. `ValidateBody`
+checks the body and request settings without sending. See the
+[webhooks guide](docs/content/webhooks.md) for response rules and client options.
 
 ## Documentation
 

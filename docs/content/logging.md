@@ -93,6 +93,12 @@ The configured target `Name` is used as its label; an unnamed target uses
 `webhook`, never its URL. `LogResponseNone` only suppresses successful webhook
 response logs: generic delivery logs and request/read errors can still appear.
 
+`WithDiscardResponseBody()` disables captured response bodies in results and
+response-body log fields, even with body or full logging enabled. Body matcher
+error details and explicitly enabled header logging are unaffected. With no body
+matcher, the body is closed without reading. Webhook status strings use standard
+HTTP status text instead of arbitrary server-supplied reason phrases.
+
 ## Delivery logging
 
 Notifykit logs final target outcomes at `INFO` or `ERROR`. When the supplied logger
