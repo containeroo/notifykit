@@ -71,7 +71,7 @@ func TestNew(t *testing.T) {
 		t.Parallel()
 
 		client := &http.Client{Timeout: time.Second}
-		logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+		logger := slog.New(slog.DiscardHandler)
 
 		target := New(WithClient(client), WithLogger(logger))
 
@@ -552,6 +552,31 @@ func TestValidateHeaders(t *testing.T) {
 		assert.Contains(t, err.Error(), "value must not contain newline characters")
 	})
 
+	t.Run("accepts horizontal tab in a header value", func(t *testing.T) {
+		t.Parallel()
+
+		err := validateHeaders(map[string]string{"X-Test": "one\ttwo"})
+		require.NoError(t, err)
+	})
+
+	t.Run("rejects custom header value with NUL", func(t *testing.T) {
+		t.Parallel()
+
+		err := validateHeaders(map[string]string{"X-Test": "secret\x00"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "value contains invalid control character")
+		assert.NotContains(t, err.Error(), "secret")
+	})
+
+	t.Run("rejects custom header value with DEL", func(t *testing.T) {
+		t.Parallel()
+
+		err := validateHeaders(map[string]string{"X-Test": "secret\x7f"})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "value contains invalid control character")
+		assert.NotContains(t, err.Error(), "secret")
+	})
+
 	t.Run("rejects custom header value with line feed", func(t *testing.T) {
 		t.Parallel()
 
@@ -566,7 +591,7 @@ func TestTargetLogSuccessfulResponse(t *testing.T) {
 	t.Parallel()
 
 	resp := &http.Response{Status: "200 OK", StatusCode: http.StatusOK, Header: http.Header{"X-Test": []string{"yes"}}}
-	target := &Target{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	target := &Target{Logger: slog.New(slog.DiscardHandler)}
 	target.logSuccessfulResponse(resp, "body", false, time.Millisecond)
 	target.LogResponse = LogResponseNone
 	target.logSuccessfulResponse(resp, "body", false, time.Millisecond)
@@ -951,11 +976,31 @@ func TestTargetResponseRule(t *testing.T) {
 
 		codes := []int{http.StatusCreated}
 		rule := response.Rule{StatusCodes: codes}
-		target := New(WithResponseRule(rule))
+		option := WithResponseRule(rule)
 		codes[0] = http.StatusOK
+		target := New(option)
 
 		require.NotNil(t, target.ResponseRule)
 		assert.Equal(t, []int{http.StatusCreated}, target.ResponseRule.StatusCodes)
+	})
+
+	t.Run("reusing the option creates independent rules", func(t *testing.T) {
+		t.Parallel()
+
+		option := WithResponseRule(response.Rule{
+			StatusCodes: []int{http.StatusCreated},
+			JSON: &response.JSON{
+				Pointer: "/ok",
+				Equals:  json.RawMessage(`true`),
+			},
+		})
+		first := New(option)
+		second := New(option)
+		first.ResponseRule.StatusCodes[0] = http.StatusOK
+		first.ResponseRule.JSON.Equals[0] = 'f'
+
+		assert.Equal(t, []int{http.StatusCreated}, second.ResponseRule.StatusCodes)
+		assert.Equal(t, json.RawMessage(`true`), second.ResponseRule.JSON.Equals)
 	})
 
 	t.Run("NewFromTarget copies the rule", func(t *testing.T) {

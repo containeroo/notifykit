@@ -128,7 +128,7 @@ func (t builtinTemplates) read(source string) (filename string, body string, err
 	if name == "" {
 		return "", "", fmt.Errorf("built-in template name must not be empty")
 	}
-	if strings.Contains(name, "/") || strings.Contains(name, `\`) {
+	if strings.ContainsAny(name, `/\`) {
 		return "", "", fmt.Errorf("built-in template name %q must not contain path separators", name)
 	}
 	if t.files == nil {

@@ -19,9 +19,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/containeroo/notifykit/internal/header"
 	"github.com/containeroo/notifykit/notify"
 	"github.com/containeroo/notifykit/templates"
+	"golang.org/x/net/http/httpguts"
 )
 
 // TLSMode selects how SMTP traffic is encrypted.
@@ -413,7 +413,7 @@ func sendSMTP(ctx context.Context, target Target, subject, body string) (resultE
 		conn = secured
 	}
 
-	stopContextClose := closeConnOnContextDone(ctx, conn)
+	stopContextClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stopContextClose()
 
 	client, err := smtp.NewClient(conn, target.Host)
@@ -507,21 +507,8 @@ func isTimeout(err error) bool {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return true
 	}
-	var network net.Error
-	return errors.As(err, &network) && network.Timeout()
-}
-
-// closeConnOnContextDone closes conn if ctx is canceled during SMTP operations.
-func closeConnOnContextDone(ctx context.Context, conn net.Conn) func() {
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-ctx.Done():
-			_ = conn.Close()
-		case <-done:
-		}
-	}()
-	return func() { close(done) }
+	network, ok := errors.AsType[net.Error](err)
+	return ok && network.Timeout()
 }
 
 // validateSMTPConfig reports missing or invalid SMTP delivery settings.
@@ -592,7 +579,7 @@ func validateHeaderName(name string) error {
 	if strings.TrimSpace(name) != name {
 		return fmt.Errorf("email header %q must not have leading or trailing whitespace", name)
 	}
-	if !header.ValidFieldName(name) {
+	if !httpguts.ValidHeaderFieldName(name) {
 		return fmt.Errorf("email header %q contains invalid character", name)
 	}
 	return nil
@@ -610,8 +597,11 @@ func isReservedHeader(name string) bool {
 
 // validateHeaderValue reports whether value is safe for use as an email header value.
 func validateHeaderValue(name, value string) error {
-	if header.ContainsNewline(value) {
+	if strings.ContainsAny(value, "\r\n") {
 		return fmt.Errorf("email header %q value must not contain newline characters", name)
+	}
+	if !httpguts.ValidHeaderFieldValue(value) {
+		return fmt.Errorf("email header %q value contains invalid control character", name)
 	}
 	return nil
 }
@@ -677,7 +667,7 @@ func buildEmail(target Target, subject, body string) []byte {
 	headers := []string{
 		"From: " + formatMailbox(target.From),
 		"To: " + formatMailboxes(target.To),
-		"Subject: " + encodeSubject(subject),
+		"Subject: " + mime.QEncoding.Encode("UTF-8", subject),
 		"MIME-Version: 1.0",
 		"Content-Type: " + bodyContentType(target.BodyFormat) + "; charset=utf-8",
 		"Content-Transfer-Encoding: 8bit",
@@ -732,24 +722,6 @@ func formatMailboxes(values []string) string {
 	return strings.Join(formatted, ", ")
 }
 
-// encodeSubject MIME-encodes a non-ASCII subject.
-func encodeSubject(value string) string {
-	if isASCII(value) {
-		return value
-	}
-	return mime.QEncoding.Encode("UTF-8", value)
-}
-
-// isASCII reports whether value can be emitted directly in an RFC 5322 header.
-func isASCII(value string) bool {
-	for _, character := range value {
-		if character > 0x7f {
-			return false
-		}
-	}
-	return true
-}
-
 // normalizeBody converts line endings to SMTP-friendly CRLF.
 func normalizeBody(body string) string {
 	body = strings.ReplaceAll(body, "\r\n", "\n")
@@ -771,7 +743,7 @@ func appendHeaders(lines []string, headers map[string]string) []string {
 
 // parseMailbox validates one mailbox and returns its parsed envelope address.
 func parseMailbox(value string) (*mail.Address, error) {
-	if header.ContainsNewline(value) {
+	if strings.ContainsAny(value, "\r\n") {
 		return nil, errors.New("address must not contain newline characters")
 	}
 	parsed, err := mail.ParseAddress(strings.TrimSpace(value))
@@ -787,15 +759,13 @@ func classifySMTPError(err error) error {
 	if err == nil || notify.IsPermanent(err) {
 		return err
 	}
-	var proxy *ProxyError
-	if errors.As(err, &proxy) {
+	if proxy, ok := errors.AsType[*ProxyError](err); ok {
 		if proxy.StatusCode == 408 || proxy.StatusCode == 429 || proxy.StatusCode >= 500 {
 			return notify.Transport(err)
 		}
 		return notify.Permanent(err)
 	}
-	var reply *textproto.Error
-	if errors.As(err, &reply) {
+	if reply, ok := errors.AsType[*textproto.Error](err); ok {
 		if reply.Code >= 400 && reply.Code < 500 {
 			return notify.Transport(err)
 		}
@@ -808,8 +778,7 @@ func classifySMTPError(err error) error {
 	if errors.As(err, &verification) || errors.As(err, &unknownAuthority) || errors.As(err, &hostname) || errors.As(err, &invalidCertificate) {
 		return notify.Permanent(err)
 	}
-	var network net.Error
-	if errors.As(err, &network) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+	if _, ok := errors.AsType[net.Error](err); ok || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return notify.Transport(err)
 	}
 	// Local protocol/authentication failures are not transient by default.

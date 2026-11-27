@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -48,22 +49,20 @@ type JSON struct {
 
 // Clone returns an independent copy of the rule and its mutable fields.
 func (r Rule) Clone() Rule {
-	copy := Rule{StatusCodes: append([]int(nil), r.StatusCodes...)}
+	copy := Rule{StatusCodes: slices.Clone(r.StatusCodes)}
 	if r.Text != nil {
 		copy.Text = &Text{}
 		if r.Text.Equals != nil {
-			value := *r.Text.Equals
-			copy.Text.Equals = &value
+			copy.Text.Equals = new(*r.Text.Equals)
 		}
 		if r.Text.Contains != nil {
-			value := *r.Text.Contains
-			copy.Text.Contains = &value
+			copy.Text.Contains = new(*r.Text.Contains)
 		}
 	}
 	if r.JSON != nil {
 		copy.JSON = &JSON{
 			Pointer:      r.JSON.Pointer,
-			Equals:       append(json.RawMessage(nil), r.JSON.Equals...),
+			Equals:       slices.Clone(r.JSON.Equals),
 			ErrorPointer: r.JSON.ErrorPointer,
 		}
 	}
@@ -130,12 +129,7 @@ func (r Rule) acceptsStatus(statusCode int) bool {
 		return statusCode >= http.StatusOK && statusCode < http.StatusMultipleChoices
 	}
 
-	for _, code := range r.StatusCodes {
-		if statusCode == code {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(r.StatusCodes, statusCode)
 }
 
 // evaluateBody evaluates only the configured body matcher.
@@ -236,7 +230,7 @@ func validatePointer(pointer string) error {
 	if pointer[0] != '/' {
 		return errors.New("JSON pointer must start with /")
 	}
-	for _, segment := range strings.Split(pointer[1:], "/") {
+	for segment := range strings.SplitSeq(pointer[1:], "/") {
 		for index := 0; index < len(segment); index++ {
 			if segment[index] != '~' {
 				continue
@@ -255,8 +249,9 @@ func lookup(data any, pointer string) (any, bool) {
 	if pointer == "" {
 		return data, true
 	}
-	for _, raw := range strings.Split(pointer[1:], "/") {
-		segment := strings.NewReplacer("~1", "/", "~0", "~").Replace(raw)
+	unescape := strings.NewReplacer("~1", "/", "~0", "~")
+	for raw := range strings.SplitSeq(pointer[1:], "/") {
+		segment := unescape.Replace(raw)
 		switch value := data.(type) {
 		case map[string]any:
 			var ok bool
@@ -302,9 +297,10 @@ func scalarDetail(value any) string {
 // safeDetail removes control characters and bounds the displayed error text.
 func safeDetail(value string) string {
 	var out strings.Builder
-	for len(value) > 0 && out.Len() < maxErrorBytes {
-		r, size := utf8.DecodeRuneInString(value)
-		value = value[size:]
+	for _, r := range value {
+		if out.Len() >= maxErrorBytes {
+			break
+		}
 		if (unicode.IsControl(r) || unicode.In(r, unicode.Cf)) || r == '\u2028' || r == '\u2029' {
 			r = ' '
 		}

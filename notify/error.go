@@ -40,8 +40,8 @@ func Permanent(err error) error {
 
 // IsPermanent reports whether err was marked with Permanent.
 func IsPermanent(err error) bool {
-	var permanent permanentError
-	return errors.As(err, &permanent)
+	_, ok := errors.AsType[permanentError](err)
+	return ok
 }
 
 // Transport marks err as a transport failure for Notifykit's built-in retry policies.
@@ -62,8 +62,8 @@ func IsTransport(err error) bool {
 	if err == nil || IsPermanent(err) {
 		return false
 	}
-	var transport transportError
-	return errors.As(err, &transport)
+	_, ok := errors.AsType[transportError](err)
+	return ok
 }
 
 // DeliveryError identifies a failed target within its receiver. TargetIndex is zero-based.

@@ -2,13 +2,12 @@ package notify
 
 import (
 	"context"
-	"io"
 	"log/slog"
 )
 
 // testLogger returns a discard logger for tests.
 func testLogger() *slog.Logger {
-	return slog.New(slog.NewTextHandler(io.Discard, nil))
+	return slog.New(slog.DiscardHandler)
 }
 
 // testNotification is a small Notification implementation for tests.

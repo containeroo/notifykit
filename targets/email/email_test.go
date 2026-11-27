@@ -534,6 +534,39 @@ func TestValidateSMTPConfig(t *testing.T) {
 		assert.Contains(t, err.Error(), "value must not contain newline characters")
 	})
 
+	t.Run("accepts horizontal tab in a header value", func(t *testing.T) {
+		t.Parallel()
+
+		target := validTarget()
+		target.Headers = map[string]string{"X-Test": "one\ttwo"}
+
+		require.NoError(t, validateSMTPConfig(target))
+	})
+
+	t.Run("rejects custom header value with NUL", func(t *testing.T) {
+		t.Parallel()
+
+		target := validTarget()
+		target.Headers = map[string]string{"X-Test": "secret\x00"}
+
+		err := validateSMTPConfig(target)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "value contains invalid control character")
+		assert.NotContains(t, err.Error(), "secret")
+	})
+
+	t.Run("rejects custom header value with DEL", func(t *testing.T) {
+		t.Parallel()
+
+		target := validTarget()
+		target.Headers = map[string]string{"X-Test": "secret\x7f"}
+
+		err := validateSMTPConfig(target)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "value contains invalid control character")
+		assert.NotContains(t, err.Error(), "secret")
+	})
+
 	t.Run("rejects custom header value with line feed", func(t *testing.T) {
 		t.Parallel()
 

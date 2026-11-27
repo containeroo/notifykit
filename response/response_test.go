@@ -6,8 +6,6 @@ import (
 	"testing"
 )
 
-func str(value string) *string { return &value }
-
 func TestRuleValidate(t *testing.T) {
 	t.Parallel()
 
@@ -34,7 +32,7 @@ func TestRuleValidate(t *testing.T) {
 
 	t.Run("rejects conflicting body matchers", func(t *testing.T) {
 		t.Parallel()
-		rule := Rule{Text: &Text{Equals: str("ok")}, JSON: &JSON{Equals: json.RawMessage(`true`)}}
+		rule := Rule{Text: &Text{Equals: new("ok")}, JSON: &JSON{Equals: json.RawMessage(`true`)}}
 		if err := rule.Validate(); err == nil {
 			t.Fatal("expected a conflicting matcher error")
 		}
@@ -49,21 +47,21 @@ func TestRuleValidate(t *testing.T) {
 
 	t.Run("rejects multiple text matchers", func(t *testing.T) {
 		t.Parallel()
-		if err := (Rule{Text: &Text{Equals: str("ok"), Contains: str("o")}}).Validate(); err == nil {
+		if err := (Rule{Text: &Text{Equals: new("ok"), Contains: new("o")}}).Validate(); err == nil {
 			t.Fatal("expected a conflicting text matcher error")
 		}
 	})
 
 	t.Run("rejects empty contains", func(t *testing.T) {
 		t.Parallel()
-		if err := (Rule{Text: &Text{Contains: str("")}}).Validate(); err == nil {
+		if err := (Rule{Text: &Text{Contains: new("")}}).Validate(); err == nil {
 			t.Fatal("expected a contains error")
 		}
 	})
 
 	t.Run("permits empty equals", func(t *testing.T) {
 		t.Parallel()
-		if err := (Rule{Text: &Text{Equals: str("")}}).Validate(); err != nil {
+		if err := (Rule{Text: &Text{Equals: new("")}}).Validate(); err != nil {
 			t.Fatal(err)
 		}
 	})
@@ -130,28 +128,28 @@ func TestRuleEvaluate(t *testing.T) {
 
 	t.Run("matches exact text", func(t *testing.T) {
 		t.Parallel()
-		if err := (Rule{Text: &Text{Equals: str("ok")}}).Evaluate(200, []byte("ok")); err != nil {
+		if err := (Rule{Text: &Text{Equals: new("ok")}}).Evaluate(200, []byte("ok")); err != nil {
 			t.Fatal(err)
 		}
 	})
 
 	t.Run("does not trim exact text", func(t *testing.T) {
 		t.Parallel()
-		if err := (Rule{Text: &Text{Equals: str("ok")}}).Evaluate(200, []byte("ok\n")); err == nil {
+		if err := (Rule{Text: &Text{Equals: new("ok")}}).Evaluate(200, []byte("ok\n")); err == nil {
 			t.Fatal("expected exact text mismatch")
 		}
 	})
 
 	t.Run("matches substring", func(t *testing.T) {
 		t.Parallel()
-		if err := (Rule{Text: &Text{Contains: str("success")}}).Evaluate(200, []byte("request success")); err != nil {
+		if err := (Rule{Text: &Text{Contains: new("success")}}).Evaluate(200, []byte("request success")); err != nil {
 			t.Fatal(err)
 		}
 	})
 
 	t.Run("reports opted in plain text errors", func(t *testing.T) {
 		t.Parallel()
-		err := (Rule{Text: &Text{Equals: str("ok")}}).Evaluate(500, []byte("failure: bad key"))
+		err := (Rule{Text: &Text{Equals: new("ok")}}).Evaluate(500, []byte("failure: bad key"))
 		if err == nil || !strings.Contains(err.Error(), "failure: bad key") {
 			t.Fatalf("expected error detail, got: %v", err)
 		}
@@ -256,7 +254,7 @@ func TestRuleClone(t *testing.T) {
 
 	original := Rule{
 		StatusCodes: []int{200},
-		Text:        &Text{Equals: str("ok")},
+		Text:        &Text{Equals: new("ok")},
 	}
 	copy := original.Clone()
 	original.StatusCodes[0] = 400
@@ -272,7 +270,7 @@ func TestHasBodyMatcher(t *testing.T) {
 	if (Rule{}).HasBodyMatcher() {
 		t.Fatal("zero rule unexpectedly has a body matcher")
 	}
-	if !(Rule{Text: &Text{Equals: str("ok")}}).HasBodyMatcher() {
+	if !(Rule{Text: &Text{Equals: new("ok")}}).HasBodyMatcher() {
 		t.Fatal("text matcher not detected")
 	}
 }
@@ -287,7 +285,7 @@ func TestRuleEvaluateCombined(t *testing.T) {
 		rule := Rule{
 			StatusCodes: []int{418},
 			Text: &Text{
-				Equals: str("ok"),
+				Equals: new("ok"),
 			},
 		}
 
@@ -353,7 +351,7 @@ func TestRuleEvaluateCombined(t *testing.T) {
 		rule := Rule{
 			StatusCodes: []int{200},
 			Text: &Text{
-				Equals: str("ok"),
+				Equals: new("ok"),
 			},
 		}
 

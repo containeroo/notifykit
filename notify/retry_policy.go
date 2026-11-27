@@ -89,6 +89,6 @@ func isTimeoutError(err error) bool {
 		return true
 	}
 
-	var networkErr net.Error
-	return errors.As(err, &networkErr) && networkErr.Timeout()
+	networkErr, ok := errors.AsType[net.Error](err)
+	return ok && networkErr.Timeout()
 }

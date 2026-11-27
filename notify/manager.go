@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"io"
 	"log/slog"
 	"slices"
 	"sync"
@@ -107,7 +106,7 @@ func NewManager(receivers Receivers, logger *slog.Logger, opts ...ManagerOption)
 	}
 
 	if logger == nil {
-		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+		logger = slog.New(slog.DiscardHandler)
 	}
 
 	receivers = normalizeReceivers(receivers)
@@ -227,9 +226,8 @@ func (m *Manager) Start(ctx context.Context) error {
 	m.finishing = true
 	m.runCtx, m.cancel = context.WithCancel(ctx)
 	context.AfterFunc(m.runCtx, func() { m.stop(false) })
-	m.workersDone.Add(m.workers)
 	for range m.workers {
-		go func() { defer m.workersDone.Done(); m.dispatcher.start(m.runCtx) }()
+		m.workersDone.Go(func() { m.dispatcher.start(m.runCtx) })
 	}
 	go m.finish()
 

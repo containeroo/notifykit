@@ -33,7 +33,7 @@ but never written to a BCC header. Pass each mailbox as a separate argument.
 
 `WithHeader` and `WithHeaders` add custom headers. From, To, CC, BCC, Subject,
 MIME-Version, and Content-Type are reserved. Custom header names and values are
-validated, and headers are written in deterministic order.
+validated using Go’s `golang.org/x/net/http/httpguts` helpers (including rejection of disallowed control characters), and headers are written in deterministic order.
 
 ## Encryption
 
@@ -69,7 +69,7 @@ fallback. STARTTLS and plaintext SMTP prefer `HTTP_PROXY` and then `HTTPS_PROXY`
 
 ## Validation, retry classification, and timeouts
 
-Rendered subjects reject CR and LF. Sender and recipient values must each describe one mailbox, such as `ops@example.com` or `Operations <ops@example.com>`. Comma-separated lists are rejected; pass multiple recipients as separate `WithTo`/`WithCC`/`WithBCC` arguments.
+Rendered subjects reject CR, LF, NUL, DEL, and other disallowed control characters. Sender and recipient values must each describe one mailbox, such as `ops@example.com` or `Operations <ops@example.com>`. Comma-separated lists are rejected; pass multiple recipients as separate `WithTo`/`WithCC`/`WithBCC` arguments.
 
 Email rendering and configuration errors are permanent. SMTP network failures,
 timeouts, and temporary 4xx replies are retryable with `DefaultRetryPolicy`;

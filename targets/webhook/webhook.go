@@ -11,16 +11,17 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/containeroo/notifykit/internal/header"
 	"github.com/containeroo/notifykit/notify"
 	"github.com/containeroo/notifykit/response"
 	"github.com/containeroo/notifykit/templates"
+	"golang.org/x/net/http/httpguts"
 )
 
 // LogResponse controls how much webhook response information is logged.
@@ -167,8 +168,7 @@ func New(opts ...Option) *Target {
 func NewFromTarget(target Target, opts ...Option) *Target {
 	target.Headers = maps.Clone(target.Headers)
 	if target.ResponseRule != nil {
-		rule := target.ResponseRule.Clone()
-		target.ResponseRule = &rule
+		target.ResponseRule = new(target.ResponseRule.Clone())
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -185,7 +185,7 @@ func applyDefaults(target *Target) {
 		target.Client = NewClient(10 * time.Second)
 	}
 	if target.Logger == nil {
-		target.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+		target.Logger = slog.New(slog.DiscardHandler)
 	}
 	target.LogResponse = cmp.Or(target.LogResponse, LogResponseSummary)
 	target.ResponseBodyLimit = cmp.Or(target.ResponseBodyLimit, 4096)
@@ -262,12 +262,11 @@ func WithLogResponse(mode LogResponse) Option {
 
 // WithResponseRule opts into validating the HTTP status and response body.
 // Without this option, existing HTTP 2xx behavior is unchanged.
-// The rule is copied so callers may reuse or modify their original configuration.
+// The rule is copied at option creation and again for each target.
 func WithResponseRule(rule response.Rule) Option {
 	snapshot := rule.Clone()
 	return func(target *Target) {
-		copy := snapshot.Clone()
-		target.ResponseRule = &copy
+		target.ResponseRule = new(snapshot.Clone())
 	}
 }
 
@@ -529,7 +528,7 @@ func parseRetryAfter(value string, now time.Time) time.Duration {
 	}
 
 	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && seconds >= 0 {
-		const maxDuration time.Duration = 1<<63 - 1
+		const maxDuration time.Duration = math.MaxInt64
 		if seconds > int64(maxDuration/time.Second) {
 			return maxDuration
 		}
@@ -568,7 +567,7 @@ func validateHeaderName(name string) error {
 	if strings.TrimSpace(name) != name {
 		return fmt.Errorf("webhook header %q must not have leading or trailing whitespace", name)
 	}
-	if !header.ValidFieldName(name) {
+	if !httpguts.ValidHeaderFieldName(name) {
 		return fmt.Errorf("webhook header %q contains invalid character", name)
 	}
 	return nil
@@ -576,8 +575,11 @@ func validateHeaderName(name string) error {
 
 // validateHeaderValue reports whether value is safe for use as an HTTP header value.
 func validateHeaderValue(name, value string) error {
-	if header.ContainsNewline(value) {
+	if strings.ContainsAny(value, "\r\n") {
 		return fmt.Errorf("webhook header %q value must not contain newline characters", name)
+	}
+	if !httpguts.ValidHeaderFieldValue(value) {
+		return fmt.Errorf("webhook header %q value contains invalid control character", name)
 	}
 	return nil
 }
@@ -682,7 +684,7 @@ func readResponseBodyRaw(body io.Reader, limit int) (text string, truncated bool
 	}
 	// Saturate the lookahead size rather than overflowing at the largest int.
 	readLimit := int64(limit)
-	if readLimit < 1<<63-1 {
+	if readLimit < math.MaxInt64 {
 		readLimit++
 	}
 	reader := io.LimitReader(body, readLimit)
@@ -727,12 +729,10 @@ func safeWebhookError(err error) error {
 	if err == nil {
 		return nil
 	}
-	var already redactedError
-	if errors.As(err, &already) {
+	if _, ok := errors.AsType[redactedError](err); ok {
 		return err
 	}
-	var urlErr *url.Error
-	if errors.As(err, &urlErr) {
+	if _, ok := errors.AsType[*url.Error](err); ok {
 		return redactedError{cause: err, message: "webhook URL or request failed"}
 	}
 	return err

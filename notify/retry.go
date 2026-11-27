@@ -3,6 +3,7 @@ package notify
 import (
 	"context"
 	"log/slog"
+	"math"
 	"math/rand/v2"
 	"time"
 )
@@ -125,7 +126,7 @@ func jitterBackoff(duration time.Duration) time.Duration {
 
 // doubleDuration doubles duration and saturates at the largest duration value.
 func doubleDuration(duration time.Duration) time.Duration {
-	const maxDuration time.Duration = 1<<63 - 1
+	const maxDuration time.Duration = math.MaxInt64
 
 	if duration > maxDuration/2 {
 		return maxDuration
