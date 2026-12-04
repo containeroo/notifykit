@@ -9,7 +9,7 @@ GOLANGCI_LINT_VERSION ?= v2.13.2
 DEV_TOOLS_VERSION ?= v0.7.0
 
 # renovate: datasource=github-releases depName=gi8lino/lore
-LORE_VERSION ?= v0.13.0
+LORE_VERSION ?= v0.17.0
 
 # renovate: datasource=npm depName=prettier
 PRETTIER_VERSION ?= 3.9.6
