@@ -8,8 +8,8 @@ GOLANGCI_LINT_VERSION ?= v2.15.0
 # renovate: datasource=github-releases depName=gi8lino/dev-tools
 DEV_TOOLS_VERSION ?= v0.9.0
 
-# renovate: datasource=github-releases depName=gi8lino/lore
-LORE_VERSION ?= v0.13.0
+# renovate: datasource=github-releases depName=kumbuka-me/cli
+KUMBUKA_CLI_VERSION ?= v0.21.2
 
 # renovate: datasource=npm depName=prettier
 PRETTIER_VERSION ?= 3.10.2
@@ -28,13 +28,13 @@ include $(call dev-tools-module,help)
 
 GOLANGCI_LINT := bin/golangci-lint
 
-LORE := bin/lore
-LORE_ASSET ?= lore_{version}_{os}_{arch}.tar.gz
+KUMBUKA_CLI := bin/.kumbuka/$(KUMBUKA_CLI_VERSION)/kumbuka-cli
+KUMBUKA_CLI_ASSET ?= kumbuka-cli_{version}_{os}_{arch}.tar.gz
 
 
 ## Documentation
 
-SITE_CONFIG ?= docs/site.toml
+SITE_CONFIG ?= docs/site.yaml
 SITE_PORT ?= $(call dev-port,site)
 SITE_URL = http://127.0.0.1:$(SITE_PORT)/
 
@@ -81,35 +81,32 @@ clean: ## Clean up generated files.
 
 ##@ Documentation
 
-.PHONY: lore
-lore: $(GITHUB_RELEASE_INSTALL) ## Install the pinned Lore release.
+.PHONY: kumbuka-cli
+kumbuka-cli: $(KUMBUKA_CLI)
+
+$(KUMBUKA_CLI): $(GITHUB_RELEASE_INSTALL) ## Install the pinned Kumbuka CLI release.
 	@$(GITHUB_RELEASE_INSTALL) \
-		--repo gi8lino/lore \
-		--tag "$(LORE_VERSION)" \
-		--asset "$(LORE_ASSET)" \
-		--binary lore \
-		--target "$(LORE)"
+		--repo kumbuka-me/cli \
+		--tag "$(KUMBUKA_CLI_VERSION)" \
+		--asset "$(KUMBUKA_CLI_ASSET)" \
+		--binary kumbuka-cli \
+		--target "$(KUMBUKA_CLI)"
 
 .PHONY: site
-site: lore ## Build the published read-only documentation site.
-	$(LORE) build --config "$(SITE_CONFIG)"
+site: kumbuka-cli ## Build the published read-only documentation site.
+	$(KUMBUKA_CLI) build --config "$(SITE_CONFIG)"
 
 .PHONY: site-open
 site-open: $(DEV_PORT) $(OPEN_BROWSER) ## Open the documentation site once it responds.
 	$(call run-tool,$(OPEN_BROWSER),"$(SITE_URL)")
 
 .PHONY: site-serve
-site-serve: lore $(DEV_PORT) $(OPEN_BROWSER) ## Build, serve, and open the documentation site locally.
-	$(LORE) build \
-		--config "$(SITE_CONFIG)" \
-		--site-url "$(SITE_URL)"
-	@echo "Serving documentation at $(SITE_URL)"
+site-serve: kumbuka-cli $(DEV_PORT) $(OPEN_BROWSER) ## Build, serve, and open the documentation site locally.
 	@$(OPEN_BROWSER) "$(SITE_URL)" & \
 	browser_pid=$$!; \
 	trap 'kill "$$browser_pid" 2>/dev/null || true' EXIT; \
-	python3 -m http.server $(SITE_PORT) \
-		--bind 127.0.0.1 \
-		--directory docs/site
+	$(KUMBUKA_CLI) serve --config "$(SITE_CONFIG)" \
+		--site-url "$(SITE_URL)" --listen-address "127.0.0.1:$(SITE_PORT)"
 
 
 ##@ Dependencies

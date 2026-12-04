@@ -13,7 +13,7 @@ Notifykit delivers templated notifications through webhooks and SMTP. Start with
 - [Logging and redaction](logging.md): safe error output and its limits.
 - [Templates](templates.md): text, HTML, helper functions, and escaping.
 - [Custom targets](custom-targets.md): implementing your own delivery transport.
-- [Development](development.md): tests, examples, and the Lore documentation site.
+- [Development](development.md): tests, examples, and the Kumbuka documentation site.
 
 ## Packages
 

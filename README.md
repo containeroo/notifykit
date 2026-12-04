@@ -96,7 +96,7 @@ Start with the [documentation overview](docs/content/index.md) or [getting start
 
 Runnable examples: [single receiver](examples/single/main.go) and [multiple receivers](examples/multiple/main.go).
 
-Documentation is built with [Lore](https://github.com/gi8lino/lore); see the [development guide](docs/content/development.md) for build instructions.
+Documentation is built with [Kumbuka](https://github.com/kumbuka-me/cli); see the [development guide](docs/content/development.md) for build instructions.
 
 ## License
 

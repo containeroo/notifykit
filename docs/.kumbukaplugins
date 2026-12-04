@@ -1,0 +1,13 @@
+[[plugin]]
+id = "me.kumbuka.simple-icons"
+repository = "kumbuka-me/plugins"
+tag_prefix = "simple-icons/v"
+asset = "simple-icons"
+version = "1.1.2"
+
+[[plugin]]
+id = "me.kumbuka.mermaid"
+repository = "kumbuka-me/plugins"
+tag_prefix = "mermaid/v"
+asset = "mermaid"
+version = "1.11.1"
