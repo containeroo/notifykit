@@ -1015,9 +1015,47 @@ func TestTargetResponseRule(t *testing.T) {
 	})
 }
 
+// TestWithUserAgent verifies option precedence and the actual outgoing header.
 func TestWithUserAgent(t *testing.T) {
 	t.Parallel()
-
-	target := New(WithUserAgent("echo/1.2.3"))
-	assert.Equal(t, "echo/1.2.3", target.Headers["User-Agent"])
+	t.Run("dedicated option wins after generic headers", func(t *testing.T) {
+		t.Parallel()
+		target := New(WithHeaders(map[string]string{"uSeR-aGeNt": "custom", "x-custom": "value"}), WithUserAgent("echo/1.2.3"))
+		assert.Equal(t, map[string]string{"User-Agent": "echo/1.2.3", "X-Custom": "value"}, target.Headers)
+	})
+	t.Run("later generic option wins", func(t *testing.T) {
+		t.Parallel()
+		target := New(WithUserAgent("echo/1.2.3"), WithHeader("user-agent", "custom"))
+		assert.Equal(t, map[string]string{"User-Agent": "custom"}, target.Headers)
+	})
+	t.Run("normalizes and copies existing target headers", func(t *testing.T) {
+		t.Parallel()
+		original := Target{Headers: map[string]string{"user-agent": "custom", "x-custom": "value"}}
+		target := NewFromTarget(original, WithUserAgent("echo/1.2.3"))
+		assert.Equal(t, map[string]string{"User-Agent": "echo/1.2.3", "X-Custom": "value"}, target.Headers)
+		assert.Equal(t, map[string]string{"user-agent": "custom", "x-custom": "value"}, original.Headers)
+	})
+	t.Run("sends one authoritative header for raw and templated requests", func(t *testing.T) {
+		t.Parallel()
+		received := make(chan http.Header, 2)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			received <- r.Header.Clone()
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer server.Close()
+		target := NewFromTarget(*validTarget(t), WithURL(server.URL), WithHeader("user-agent", "custom"), WithUserAgent("echo/1.2.3"))
+		_, err := target.SendBody(t.Context(), []byte(`{"ok":true}`))
+		require.NoError(t, err)
+		_, err = target.Send(t.Context(), payload())
+		require.NoError(t, err)
+		require.Len(t, received, 2)
+		assert.Equal(t, []string{"echo/1.2.3"}, (<-received).Values("User-Agent"))
+		assert.Equal(t, []string{"echo/1.2.3"}, (<-received).Values("User-Agent"))
+	})
+	t.Run("rejects ambiguous directly assigned headers", func(t *testing.T) {
+		t.Parallel()
+		target := New(WithURL("https://example.org"))
+		target.Headers = map[string]string{"User-Agent": "first", "user-agent": "second"}
+		require.ErrorContains(t, target.ValidateBody(nil), "duplicate header")
+	})
 }

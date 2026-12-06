@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/containeroo/notifykit/internal/header"
 	"github.com/containeroo/notifykit/notify"
 	"github.com/containeroo/notifykit/templates"
 	"golang.org/x/net/http/httpguts"
@@ -150,7 +151,7 @@ func New(opts ...Option) *Target {
 // Additional options are applied after the initial target value, then defaults
 // are filled in the same way as New.
 func NewFromTarget(target Target, opts ...Option) *Target {
-	target.Headers = maps.Clone(target.Headers)
+	target.Headers = header.Merge(target.Headers)
 	target.To = slices.Clone(target.To)
 	target.CC = slices.Clone(target.CC)
 	target.BCC = slices.Clone(target.BCC)
@@ -235,15 +236,14 @@ func WithHeader(name, value string) Option {
 }
 
 // WithHeaders configures additional message headers.
+// Names are canonicalized; later options win regardless of casing.
+// Within one map canonical spelling wins, otherwise the lexically last spelling wins.
 func WithHeaders(headers map[string]string) Option {
 	return func(target *Target) {
 		if len(headers) == 0 {
 			return
 		}
-		if target.Headers == nil {
-			target.Headers = map[string]string{}
-		}
-		maps.Copy(target.Headers, headers)
+		target.Headers = header.Merge(target.Headers, headers)
 	}
 }
 
@@ -573,7 +573,7 @@ func validateHeaders(headers map[string]string) error {
 			return err
 		}
 	}
-	return nil
+	return header.ValidateUnique(headers)
 }
 
 // validateHeaderName reports whether name is safe for use as an email header field name.

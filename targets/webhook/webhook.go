@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -18,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/containeroo/notifykit/internal/header"
 	"github.com/containeroo/notifykit/notify"
 	"github.com/containeroo/notifykit/response"
 	"github.com/containeroo/notifykit/templates"
@@ -166,7 +166,7 @@ func New(opts ...Option) *Target {
 // Additional options are applied after the initial target value, then defaults
 // are filled in the same way as New.
 func NewFromTarget(target Target, opts ...Option) *Target {
-	target.Headers = maps.Clone(target.Headers)
+	target.Headers = header.Merge(target.Headers)
 	if target.ResponseRule != nil {
 		target.ResponseRule = new(target.ResponseRule.Clone())
 	}
@@ -217,15 +217,14 @@ func WithHeader(name, value string) Option {
 }
 
 // WithHeaders configures additional HTTP request headers.
+// Names are canonicalized; later options win regardless of casing.
+// Within one map canonical spelling wins, otherwise the lexically last spelling wins.
 func WithHeaders(headers map[string]string) Option {
 	return func(target *Target) {
 		if len(headers) == 0 {
 			return
 		}
-		if target.Headers == nil {
-			target.Headers = map[string]string{}
-		}
-		maps.Copy(target.Headers, headers)
+		target.Headers = header.Merge(target.Headers, headers)
 	}
 }
 
@@ -561,7 +560,7 @@ func validateHeaders(headers map[string]string) error {
 			return err
 		}
 	}
-	return nil
+	return header.ValidateUnique(headers)
 }
 
 // validateHeaderName reports whether name is safe for use as an HTTP header field name.

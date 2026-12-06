@@ -31,7 +31,7 @@ The notification's `Data` method must supply `Service` for the first render and
 `To` and `CC` are message headers. BCC recipients are included in the SMTP envelope
 but never written to a BCC header. Pass each mailbox as a separate argument.
 
-`WithHeader` and `WithHeaders` add custom headers. From, To, CC, BCC, Subject,
+`WithHeader` and `WithHeaders` add custom headers. `WithMailer` sets X-Mailer through `WithHeader`. Header options canonicalize names and later options override earlier options regardless of case. Within one map, canonical spelling wins; otherwise the lexically last spelling wins. `NewFromTarget` normalizes and copies initial headers before applying options. Directly assigned maps with case-insensitive duplicates are rejected during validation. From, To, CC, BCC, Subject,
 MIME-Version, and Content-Type are reserved. Custom header names and values are
 validated using Go’s `golang.org/x/net/http/httpguts` helpers (including rejection of disallowed control characters), and headers are written in deterministic order.
 

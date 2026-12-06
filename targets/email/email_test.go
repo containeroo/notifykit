@@ -850,9 +850,31 @@ func writeSMTP(writer *bufio.Writer, line string) {
 	_ = writer.Flush()
 }
 
+// TestWithMailer verifies case-insensitive option precedence in email headers.
 func TestWithMailer(t *testing.T) {
 	t.Parallel()
-
-	target := New(WithMailer("echo/1.2.3"))
-	assert.Equal(t, "echo/1.2.3", target.Headers["X-Mailer"])
+	t.Run("dedicated option wins", func(t *testing.T) {
+		t.Parallel()
+		target := New(WithHeaders(map[string]string{"x-mailer": "custom", "x-custom": "value"}), WithMailer("echo/1.2.3"))
+		assert.Equal(t, map[string]string{"X-Mailer": "echo/1.2.3", "X-Custom": "value"}, target.Headers)
+		message := string(buildEmail(*target, "subject", "body"))
+		assert.Equal(t, 1, strings.Count(strings.ToLower(message), "x-mailer:"))
+		assert.Contains(t, message, "X-Mailer: echo/1.2.3\r\n")
+	})
+	t.Run("later generic option wins", func(t *testing.T) {
+		t.Parallel()
+		target := New(WithMailer("echo/1.2.3"), WithHeader("X-MAILER", "custom"))
+		assert.Equal(t, map[string]string{"X-Mailer": "custom"}, target.Headers)
+	})
+	t.Run("normalizes and copies existing headers", func(t *testing.T) {
+		t.Parallel()
+		original := Target{Headers: map[string]string{"x-mailer": "custom"}}
+		target := NewFromTarget(original, WithMailer("echo/1.2.3"))
+		assert.Equal(t, map[string]string{"X-Mailer": "echo/1.2.3"}, target.Headers)
+		assert.Equal(t, map[string]string{"x-mailer": "custom"}, original.Headers)
+	})
+	t.Run("rejects ambiguous directly assigned headers", func(t *testing.T) {
+		t.Parallel()
+		require.ErrorContains(t, validateHeaders(map[string]string{"X-Mailer": "first", "x-mailer": "second"}), "duplicate header")
+	})
 }
