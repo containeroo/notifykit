@@ -224,6 +224,11 @@ func WithBCC(recipients ...string) Option {
 	return func(target *Target) { target.BCC = slices.Clone(recipients) }
 }
 
+// WithMailer sets the X-Mailer header on outgoing messages.
+func WithMailer(agent string) Option {
+	return WithHeader("X-Mailer", agent)
+}
+
 // WithHeader configures one additional message header.
 func WithHeader(name, value string) Option {
 	return WithHeaders(map[string]string{name: value})

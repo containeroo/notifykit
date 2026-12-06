@@ -1014,3 +1014,10 @@ func TestTargetResponseRule(t *testing.T) {
 		assert.Equal(t, []int{http.StatusCreated}, copy.ResponseRule.StatusCodes)
 	})
 }
+
+func TestWithUserAgent(t *testing.T) {
+	t.Parallel()
+
+	target := New(WithUserAgent("echo/1.2.3"))
+	assert.Equal(t, "echo/1.2.3", target.Headers["User-Agent"])
+}

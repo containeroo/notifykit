@@ -206,6 +206,11 @@ func WithMethod(method string) Option {
 	return func(target *Target) { target.Method = method }
 }
 
+// WithUserAgent sets the User-Agent header on webhook requests.
+func WithUserAgent(agent string) Option {
+	return WithHeader("User-Agent", agent)
+}
+
 // WithHeader configures one additional HTTP request header.
 func WithHeader(name, value string) Option {
 	return WithHeaders(map[string]string{name: value})

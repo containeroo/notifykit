@@ -849,3 +849,10 @@ func writeSMTP(writer *bufio.Writer, line string) {
 	_, _ = writer.WriteString(line + "\r\n")
 	_ = writer.Flush()
 }
+
+func TestWithMailer(t *testing.T) {
+	t.Parallel()
+
+	target := New(WithMailer("echo/1.2.3"))
+	assert.Equal(t, "echo/1.2.3", target.Headers["X-Mailer"])
+}
