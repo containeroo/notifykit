@@ -7,6 +7,7 @@ Your application owns its events and configuration; Notifykit handles delivery.
 
 - Synchronous delivery or a bounded queue with multiple workers.
 - Direct webhook delivery of application-rendered bytes without routing or retries.
+- Typed notification presets with strict YAML, embedded templates and ordered directory overrides.
 - Receiver routing and per-receiver template data.
 - Opt-in retries with backoff, jitter, and `Retry-After` support.
 - HTTP webhooks and SMTP with explicit TLS modes and optional proxy-environment support.
@@ -101,3 +102,9 @@ Documentation is built with [Kumbuka](https://github.com/kumbuka-me/cli); see th
 ## License
 
 [Apache License 2.0](LICENCE).
+
+## Preset catalogs
+
+Use `presets.Sources(bundled, directories...)` with an embedded filesystem and trusted override directories. Each `<kind>/<id>/` contains a strict `preset.yaml`, a required `body.tmpl` and an optional `title.tmpl`. Template files must contain non-whitespace text.
+
+Call `presets.Load[Settings](sources, "webhook", validate)` with your YAML settings type. The optional validator receives each `presets.Bundle[Settings]` before merging, including entries replaced by later directories. Later sources replace whole presets by ID. Results are sorted by ID. Applications own template compilation, connection defaults and payload validation.
