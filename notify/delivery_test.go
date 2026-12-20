@@ -95,8 +95,8 @@ func TestDeliveryEngineDispatchReceiver(t *testing.T) {
 		var logs bytes.Buffer
 		delivery := &deliveryEngine{logger: slog.New(slog.NewTextHandler(&logs, nil))}
 		target := &testResultTarget{
-			testTarget: testTarget{err: errors.New("boom")},
-			result:     DeliveryResult{Status: "failed", StatusCode: 500, Response: "secret-response-token"},
+			err:    errors.New("boom"),
+			result: DeliveryResult{Status: "failed", StatusCode: 500, Response: "secret-response-token"},
 		}
 		receiver := &Receiver{Name: "ops", Targets: []Target{target}}
 

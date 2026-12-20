@@ -771,9 +771,7 @@ func startSMTPServer(t *testing.T) (host string, port int, messages <-chan strin
 	messageCh := make(chan string, 4)
 	var wg sync.WaitGroup
 	closed := make(chan struct{})
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for {
 			conn, err := listener.Accept()
 			if err != nil {
@@ -784,13 +782,11 @@ func startSMTPServer(t *testing.T) (host string, port int, messages <-chan strin
 					return
 				}
 			}
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				handleSMTPConn(conn, messageCh)
-			}()
+			})
 		}
-	}()
+	})
 
 	addr := listener.Addr().(*net.TCPAddr)
 	return "127.0.0.1", addr.Port, messageCh, func() {

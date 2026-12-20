@@ -108,16 +108,14 @@ func TestConcurrentEnqueueAndShutdown(t *testing.T) {
 	admitted := make(chan uuid.UUID, 100)
 	failures := make(chan error, 100)
 	for range 100 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			id, err := m.Enqueue(t.Context(), testNotification{id: "notification"})
 			if err == nil {
 				admitted <- id
 			} else if !errors.Is(err, ErrManagerStopped) {
 				failures <- err
 			}
-		}()
+		})
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
